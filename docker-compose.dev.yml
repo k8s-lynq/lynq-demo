@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: lynq-demo-mysql-dev
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword123
+      MYSQL_DATABASE: lynq_demo
+      MYSQL_USER: lynq_user
+      MYSQL_PASSWORD: lynqpassword123
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data_dev:/var/lib/mysql
+      - ./backend/src/db/schema.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - lynq-network
+
+  backend:
+    image: node:20-alpine
+    container_name: lynq-demo-backend-dev
+    restart: unless-stopped
+    working_dir: /app
+    command: sh -c "npm install && npm run dev"
+    environment:
+      PORT: 3000
+      NODE_ENV: development
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: lynq_user
+      DB_PASSWORD: lynqpassword123
+      DB_NAME: lynq_demo
+      AVAILABLE_CREATION_ENV_COUNT: 0
+      GLOBAL_ENV_LIMITS: 10
+      ENV_TTL_MINUTES: 30
+      ENABLE_EXIT_INTERCEPT: false
+      STATUS_POLL_INTERVAL_MS: 5000
+      DOMAIN_CHECK_INTERVAL_MS: 10000
+      DOMAIN_CHECK_MAX_RETRIES: 30
+      DOMAIN_CHECK_TIMEOUT_MS: 5000
+      DEMO_HOST: .demo.lynq.sh
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - lynq-network
+
+  frontend:
+    image: node:20-alpine
+    container_name: lynq-demo-frontend-dev
+    restart: unless-stopped
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    environment:
+      VITE_API_URL: http://backend:3000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - lynq-network
+
+volumes:
+  mysql_data_dev:
+    driver: local
+
+networks:
+  lynq-network:
+    driver: bridge

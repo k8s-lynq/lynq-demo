@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: lynq-demo
+  labels:
+    app: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+      - name: backend
+        image: lynq-demo-backend:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: PORT
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: PORT
+        - name: NODE_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: NODE_ENV
+        - name: DB_HOST
+          valueFrom:
+            secretKeyRef:
+              name: backend-secret
+              key: DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: DB_PORT
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: backend-secret
+              key: DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: backend-secret
+              key: DB_PASSWORD
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: backend-secret
+              key: DB_NAME
+        - name: AVAILABLE_CREATION_ENV_COUNT
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: AVAILABLE_CREATION_ENV_COUNT
+        - name: GLOBAL_ENV_LIMITS
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: GLOBAL_ENV_LIMITS
+        - name: ENV_TTL_MINUTES
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: ENV_TTL_MINUTES
+        - name: ENABLE_EXIT_INTERCEPT
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: ENABLE_EXIT_INTERCEPT
+        - name: STATUS_POLL_INTERVAL_MS
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: STATUS_POLL_INTERVAL_MS
+        - name: CORS_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: CORS_ORIGIN
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"

@@ -1,0 +1,432 @@
+apiVersion: operator.lynq.sh/v1
+kind: LynqForm
+metadata:
+  name: lynq-demo
+  namespace: lynq-templates
+  labels:
+    app.kubernetes.io/name: lynq-demo
+    app.kubernetes.io/component: template
+spec:
+  hubId: lynq-demo-hub
+
+  # Create isolated namespace for each instance
+  namespaces:
+  - id: app-namespace
+    nameTemplate: "lynq-demo-{{ .uid }}"
+    spec:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        labels:
+          app.kubernetes.io/name: lynq-demo
+          lynq.sh/instance-id: "{{ .uid }}"
+          lynq.sh/node-host: "{{ .nodeUrl | toHost }}"
+          managed-by: lynq
+
+  # Backend configuration
+  configMaps:
+  - id: backend-config
+    nameTemplate: "backend-config"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    spec:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        labels:
+          app: backend
+          tenant: "{{ .uid }}"
+      data:
+        PORT: "3000"
+        NODE_ENV: "production"
+        DB_PORT: "3306"
+        AVAILABLE_CREATION_ENV_COUNT: "{{ default \"0\" .maxEnvCount }}"
+        GLOBAL_ENV_LIMITS: "{{ default \"0\" .globalEnvLimits }}"
+        ENV_TTL_MINUTES: "{{ default \"30\" .envTtlMinutes }}"
+        ENABLE_EXIT_INTERCEPT: "{{ default \"false\" .enableExitIntercept }}"
+        STATUS_POLL_INTERVAL_MS: "5000"
+        DOMAIN_CHECK_INTERVAL_MS: "10000"
+        DOMAIN_CHECK_MAX_RETRIES: "30"
+        DOMAIN_CHECK_TIMEOUT_MS: "5000"
+        DEMO_HOST: ".demo.lynq.sh"
+        CORS_ORIGIN: "https://{{ .nodeUrl }}"
+
+  # Backend secrets
+  secrets:
+  - id: backend-secret
+    nameTemplate: "backend-secret"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    spec:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        labels:
+          app: backend
+          tenant: "{{ .uid }}"
+      stringData:
+        DB_HOST: "{{ default \"mysql-service.lynq-demo\" .dbHost }}"
+        DB_USER: "{{ default \"lynq_user\" .dbUser }}"
+        DB_PASSWORD: "{{ default \"lynqpassword123\" .dbPassword }}"
+        DB_NAME: "{{ default \"lynq_demo\" .dbName }}"
+
+  # Backend deployment
+  deployments:
+  - id: backend-deployment
+    nameTemplate: "backend"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - backend-config
+    - backend-secret
+    ignoreFields:
+    - "$.spec.replicas"
+    spec:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        labels:
+          app: backend
+          tenant: "{{ .uid }}"
+      spec:
+        replicas: {{ default 2 .backendReplicas }}
+        selector:
+          matchLabels:
+            app: backend
+        template:
+          metadata:
+            labels:
+              app: backend
+              tenant: "{{ .uid }}"
+          spec:
+            containers:
+            - name: backend
+              image: "{{ default \"lynq-demo-backend:latest\" .backendImage }}"
+              imagePullPolicy: IfNotPresent
+              ports:
+              - containerPort: 3000
+                name: http
+              env:
+              - name: PORT
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: PORT
+              - name: NODE_ENV
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: NODE_ENV
+              - name: DB_HOST
+                valueFrom:
+                  secretKeyRef:
+                    name: backend-secret
+                    key: DB_HOST
+              - name: DB_PORT
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: DB_PORT
+              - name: DB_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: backend-secret
+                    key: DB_USER
+              - name: DB_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: backend-secret
+                    key: DB_PASSWORD
+              - name: DB_NAME
+                valueFrom:
+                  secretKeyRef:
+                    name: backend-secret
+                    key: DB_NAME
+              - name: AVAILABLE_CREATION_ENV_COUNT
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: AVAILABLE_CREATION_ENV_COUNT
+              - name: GLOBAL_ENV_LIMITS
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: GLOBAL_ENV_LIMITS
+              - name: ENV_TTL_MINUTES
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: ENV_TTL_MINUTES
+              - name: ENABLE_EXIT_INTERCEPT
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: ENABLE_EXIT_INTERCEPT
+              - name: STATUS_POLL_INTERVAL_MS
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: STATUS_POLL_INTERVAL_MS
+              - name: DOMAIN_CHECK_INTERVAL_MS
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: DOMAIN_CHECK_INTERVAL_MS
+              - name: DOMAIN_CHECK_MAX_RETRIES
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: DOMAIN_CHECK_MAX_RETRIES
+              - name: DOMAIN_CHECK_TIMEOUT_MS
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: DOMAIN_CHECK_TIMEOUT_MS
+              - name: DEMO_HOST
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: DEMO_HOST
+              - name: CORS_ORIGIN
+                valueFrom:
+                  configMapKeyRef:
+                    name: backend-config
+                    key: CORS_ORIGIN
+              livenessProbe:
+                httpGet:
+                  path: /health
+                  port: 3000
+                initialDelaySeconds: 30
+                periodSeconds: 10
+              readinessProbe:
+                httpGet:
+                  path: /health
+                  port: 3000
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                requests:
+                  memory: "256Mi"
+                  cpu: "250m"
+                limits:
+                  memory: "512Mi"
+                  cpu: "500m"
+
+  # Frontend deployment
+  - id: frontend-deployment
+    nameTemplate: "frontend"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - backend-deployment
+    ignoreFields:
+    - "$.spec.replicas"
+    spec:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        labels:
+          app: frontend
+          tenant: "{{ .uid }}"
+      spec:
+        replicas: {{ default 2 .frontendReplicas }}
+        selector:
+          matchLabels:
+            app: frontend
+        template:
+          metadata:
+            labels:
+              app: frontend
+              tenant: "{{ .uid }}"
+          spec:
+            containers:
+            - name: frontend
+              image: "{{ default \"lynq-demo-frontend:latest\" .frontendImage }}"
+              imagePullPolicy: IfNotPresent
+              ports:
+              - containerPort: 80
+                name: http
+              livenessProbe:
+                httpGet:
+                  path: /health
+                  port: 80
+                initialDelaySeconds: 10
+                periodSeconds: 10
+              readinessProbe:
+                httpGet:
+                  path: /health
+                  port: 80
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                requests:
+                  memory: "64Mi"
+                  cpu: "100m"
+                limits:
+                  memory: "128Mi"
+                  cpu: "200m"
+
+  # Services
+  services:
+  - id: backend-service
+    nameTemplate: "backend-service"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - backend-deployment
+    spec:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        labels:
+          app: backend
+          tenant: "{{ .uid }}"
+      spec:
+        type: ClusterIP
+        selector:
+          app: backend
+        ports:
+        - name: http
+          port: 3000
+          targetPort: 3000
+          protocol: TCP
+
+  - id: frontend-service
+    nameTemplate: "frontend-service"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - frontend-deployment
+    spec:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        labels:
+          app: frontend
+          tenant: "{{ .uid }}"
+      spec:
+        type: ClusterIP
+        selector:
+          app: frontend
+        ports:
+        - name: http
+          port: 80
+          targetPort: 80
+          protocol: TCP
+
+  # Ingress for external access
+  ingresses:
+  - id: app-ingress
+    nameTemplate: "lynq-demo-ingress"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - frontend-service
+    - backend-service
+    spec:
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        labels:
+          app: lynq-demo
+          tenant: "{{ .uid }}"
+        annotations:
+          kubernetes.io/ingress.class: nginx
+          cert-manager.io/cluster-issuer: letsencrypt-prod
+          nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      spec:
+        tls:
+        - hosts:
+          - "{{ .nodeUrl }}"
+          secretName: lynq-demo-tls
+        rules:
+        - host: "{{ .nodeUrl }}"
+          http:
+            paths:
+            - path: /api
+              pathType: Prefix
+              backend:
+                service:
+                  name: backend-service
+                  port:
+                    number: 3000
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: frontend-service
+                  port:
+                    number: 80
+
+  # HPA for auto-scaling
+  horizontalPodAutoscalers:
+  - id: backend-hpa
+    nameTemplate: "backend-hpa"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - backend-deployment
+    spec:
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        labels:
+          app: backend
+          tenant: "{{ .uid }}"
+      spec:
+        scaleTargetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: backend
+        minReplicas: {{ default 2 .backendMinReplicas }}
+        maxReplicas: {{ default 10 .backendMaxReplicas }}
+        metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+        - type: Resource
+          resource:
+            name: memory
+            target:
+              type: Utilization
+              averageUtilization: 80
+
+  - id: frontend-hpa
+    nameTemplate: "frontend-hpa"
+    targetNamespace: "lynq-demo-{{ .uid }}"
+    dependIds:
+    - app-namespace
+    - frontend-deployment
+    spec:
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        labels:
+          app: frontend
+          tenant: "{{ .uid }}"
+      spec:
+        scaleTargetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: frontend
+        minReplicas: {{ default 2 .frontendMinReplicas }}
+        maxReplicas: {{ default 10 .frontendMaxReplicas }}
+        metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+        - type: Resource
+          resource:
+            name: memory
+            target:
+              type: Utilization
+              averageUtilization: 80
